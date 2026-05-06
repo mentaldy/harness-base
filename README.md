@@ -32,6 +32,8 @@ eas submit --platform all --profile production
 
 Before submitting, fill in the `submit` section of `eas.json` with your Apple and Google credentials.
 
+> **Security note:** Do not commit real Apple ID, Team ID, or App Store Connect IDs to a public repo. Use [EAS Secrets](https://docs.expo.dev/eas/using-variables/#secrets-on-eas-servers) to store them server-side instead, or keep your app repo private.
+
 ## First time setup
 
 ```bash

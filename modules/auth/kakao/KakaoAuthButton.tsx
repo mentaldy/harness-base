@@ -25,7 +25,12 @@ const discovery = {
 };
 
 export function KakaoAuthButton({ onSuccess, onError }: Props) {
-  const redirectUri = AuthSession.makeRedirectUri({ useProxy: true });
+  // Use native deep link scheme (defined as "harnessbase" in app.json)
+  // Replace "harnessbase" with your app's scheme when using this template
+  const redirectUri = AuthSession.makeRedirectUri({
+    scheme: 'harnessbase',
+    path: 'auth/kakao/callback',
+  });
 
   const [request, response, promptAsync] = AuthSession.useAuthRequest(
     {
@@ -39,7 +44,7 @@ export function KakaoAuthButton({ onSuccess, onError }: Props) {
   useEffect(() => {
     if (response?.type === 'success') {
       const { code } = response.params;
-      fetchKakaoUser(code, redirectUri)
+      exchangeAndFetchUser(code, redirectUri, request?.codeVerifier ?? '')
         .then(onSuccess)
         .catch(onError ?? ((err: Error) => Alert.alert('Login Error', err.message)));
     } else if (response?.type === 'error') {
@@ -60,22 +65,36 @@ export function KakaoAuthButton({ onSuccess, onError }: Props) {
   );
 }
 
-async function fetchKakaoUser(code: string, redirectUri: string): Promise<KakaoUser> {
-  const tokenRes = await fetch('https://kauth.kakao.com/oauth/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      client_id: KAKAO_REST_API_KEY,
-      redirect_uri: redirectUri,
+async function exchangeAndFetchUser(
+  code: string,
+  redirectUri: string,
+  codeVerifier: string
+): Promise<KakaoUser> {
+  // Exchange code for token using PKCE (includes code_verifier)
+  const tokenResult = await AuthSession.exchangeCodeAsync(
+    {
+      clientId: KAKAO_REST_API_KEY,
       code,
-    }).toString(),
-  });
-  const tokenData = await tokenRes.json();
+      redirectUri,
+      extraParams: { code_verifier: codeVerifier },
+    },
+    discovery
+  );
 
+  if (!tokenResult.accessToken) {
+    throw new Error('No access token returned from Kakao');
+  }
+
+  // Fetch user profile
   const profileRes = await fetch('https://kapi.kakao.com/v2/user/me', {
-    headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    headers: { Authorization: `Bearer ${tokenResult.accessToken}` },
   });
+
+  if (!profileRes.ok) {
+    const body = await profileRes.text();
+    throw new Error(`Kakao profile request failed (${profileRes.status}): ${body}`);
+  }
+
   const profileData = await profileRes.json();
 
   return {
